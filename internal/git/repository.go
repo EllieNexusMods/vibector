@@ -84,6 +84,13 @@ func (r *gitRepository) GetCommits(opts *CommitOptions) ([]*Commit, error) {
 			return io.EOF
 		}
 
+		// Skip commits outside the requested time window. We continue (not break)
+		// because history is not strictly time-monotonic (merges, clock skew), so an
+		// out-of-window commit may still have in-window ancestors.
+		if !opts.Since.IsZero() && c.Author.When.Before(opts.Since) {
+			return nil
+		}
+
 		parents := make([]string, len(c.ParentHashes))
 		for i, p := range c.ParentHashes {
 			parents[i] = p.String()
@@ -109,37 +116,57 @@ func (r *gitRepository) GetCommits(opts *CommitOptions) ([]*Commit, error) {
 	return commits, nil
 }
 
+// GetCommitPairs builds pairs per author: each non-merge commit is paired with the
+// same author's chronologically previous commit. TimeDelta is the gap between those
+// two commits (so velocity reflects that one person's cadence, not whoever committed
+// last globally), while Stats is the commit's OWN diff against its real git parent.
+// Diffing the author's two (possibly non-adjacent) commits directly would wrongly fold
+// in intervening commits by other authors, so we deliberately diff vs Parents[0].
 func (r *gitRepository) GetCommitPairs(commits []*Commit) ([]*CommitPair, error) {
 	if len(commits) < 2 {
 		return []*CommitPair{}, nil
 	}
 
+	// Group commits by author email, preserving input order (newest first).
+	order := make([]string, 0)
+	byAuthor := make(map[string][]*Commit)
+	for _, c := range commits {
+		if _, seen := byAuthor[c.Email]; !seen {
+			order = append(order, c.Email)
+		}
+		byAuthor[c.Email] = append(byAuthor[c.Email], c)
+	}
+
 	pairs := make([]*CommitPair, 0)
 
-	for i := 0; i < len(commits)-1; i++ {
-		current := commits[i]
-		previous := commits[i+1]
+	for _, email := range order {
+		authorCommits := byAuthor[email]
+		for i := 0; i < len(authorCommits)-1; i++ {
+			current := authorCommits[i]
+			previous := authorCommits[i+1]
 
-		if len(current.Parents) > 1 {
-			continue
+			// Skip merge commits (no single real parent) and root commits (nothing to diff against).
+			if len(current.Parents) != 1 {
+				continue
+			}
+
+			timeDelta := current.Timestamp.Sub(previous.Timestamp)
+			if timeDelta <= 0 {
+				continue
+			}
+
+			stats, err := r.getDiffStats(current.Parents[0], current.Hash)
+			if err != nil {
+				continue
+			}
+
+			pairs = append(pairs, &CommitPair{
+				Previous:  previous,
+				Current:   current,
+				TimeDelta: timeDelta,
+				Stats:     stats,
+			})
 		}
-
-		timeDelta := current.Timestamp.Sub(previous.Timestamp)
-		if timeDelta <= 0 {
-			continue
-		}
-
-		stats, err := r.getDiffStats(previous.Hash, current.Hash)
-		if err != nil {
-			continue
-		}
-
-		pairs = append(pairs, &CommitPair{
-			Previous:  previous,
-			Current:   current,
-			TimeDelta: timeDelta,
-			Stats:     stats,
-		})
 	}
 
 	return pairs, nil
@@ -241,6 +268,9 @@ func (r *gitRepository) getDiffStats(fromHash, toHash string) (*DiffStats, error
 						stats.TotalAdditions++
 						if !isExcluded {
 							stats.Additions++
+							if isCommentLine(line, filePath) {
+								stats.CommentAdditions++
+							}
 						}
 					case diff.Delete:
 						stats.TotalDeletions++
@@ -257,6 +287,32 @@ func (r *gitRepository) getDiffStats(fromHash, toHash string) (*DiffStats, error
 	stats.FilesChangedTotal = len(filesChangedTotal)
 
 	return stats, nil
+}
+
+// isCommentLine is a file-type-aware heuristic: after trimming leading whitespace it
+// treats a line as a comment when it begins with a comment marker appropriate to the
+// file. It covers the languages in this repo (Go, Ruby, TS/JS, YAML, SQL, HTML) and is
+// intentionally simple — a signal, not a parser, so occasional misclassification is fine.
+// In prose/markup files '#' is a heading and '*'/'-' are bullets, NOT comments, so only
+// '<!-- -->' counts there.
+func isCommentLine(line, filePath string) bool {
+	t := strings.TrimSpace(line)
+	if t == "" {
+		return false
+	}
+	switch strings.ToLower(filepath.Ext(filePath)) {
+	case ".md", ".markdown", ".mdx", ".rst", ".adoc", ".txt":
+		return strings.HasPrefix(t, "<!--")
+	}
+	if t == "*" {
+		return true // bare block-comment continuation
+	}
+	for _, p := range []string{"//", "#", "/*", "*/", "* ", "--", "<!--", `"""`, "'''"} {
+		if strings.HasPrefix(t, p) {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *gitRepository) Close() error {

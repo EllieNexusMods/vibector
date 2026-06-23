@@ -20,9 +20,10 @@ func main() {
 
 var rootCmd = &cobra.Command{
 	Use:   "vibector",
-	Short: "Detect potential AI-generated code in git repositories",
-	Long: `Vibector analyzes git repositories to detect potential AI-generated code
-by examining commit patterns, code velocity, and statistical anomalies`,
+	Short: "Measure authoring patterns and AI-assistance indicators in git repositories",
+	Long: `Vibector analyzes git repositories to measure authoring patterns and surface
+AI-assistance indicators per author, by examining commit size, velocity, cadence,
+and comment density. Indicators are neutral signals, not judgements.`,
 }
 
 func init() {

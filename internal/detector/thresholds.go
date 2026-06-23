@@ -10,6 +10,10 @@ type Thresholds struct {
 	MaxDeletionsPerMin float64
 
 	MinTimeDeltaSeconds int64
+
+	// CommentRatioThreshold flags commits where the share of added lines that are
+	// comments exceeds this fraction (0..1). 0 disables.
+	CommentRatioThreshold float64
 }
 
 func (t *Thresholds) Validate() error {
@@ -33,11 +37,11 @@ func (t *Thresholds) Validate() error {
 		return fmt.Errorf("MinTimeDeltaSeconds cannot be negative")
 	}
 
-	if t.SuspiciousAdditions == 0 &&
-		t.SuspiciousDeletions == 0 &&
-		t.MaxAdditionsPerMin == 0 &&
-		t.MaxDeletionsPerMin == 0 &&
-		t.MinTimeDeltaSeconds == 0 {
+	if t.CommentRatioThreshold < 0 {
+		return fmt.Errorf("CommentRatioThreshold cannot be negative")
+	}
+
+	if t.IsZero() {
 		return fmt.Errorf("at least one threshold must be configured")
 	}
 
@@ -49,5 +53,6 @@ func (t *Thresholds) IsZero() bool {
 		t.SuspiciousDeletions == 0 &&
 		t.MaxAdditionsPerMin == 0 &&
 		t.MaxDeletionsPerMin == 0 &&
-		t.MinTimeDeltaSeconds == 0
+		t.MinTimeDeltaSeconds == 0 &&
+		t.CommentRatioThreshold == 0
 }

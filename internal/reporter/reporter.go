@@ -2,15 +2,23 @@ package reporter
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/anisimov-anthony/vibector/internal/detector"
 	"github.com/anisimov-anthony/vibector/internal/metrics"
 )
 
 type ReportData struct {
-	Suspicious []*detector.SuspiciousCommit
+	Indicated  []*detector.IndicatedCommit
 	Stats      *metrics.RepositoryStats
 	Thresholds *detector.Thresholds
+	Window     *WindowInfo // nil = full history analyzed
+}
+
+// WindowInfo describes the time window the analysis was limited to, if any.
+type WindowInfo struct {
+	Spec  string    // the original spec, e.g. "6m"
+	Since time.Time // earliest commit time included
 }
 
 type Reporter interface {

@@ -4,9 +4,46 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
+
+// initRepo creates an empty git repository in a temp dir.
+func initRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	cmd := exec.Command("git", "init")
+	cmd.Dir = dir
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("git init: %v", err)
+	}
+	return dir
+}
+
+// commitAs writes content to file and commits it as the given author at the given
+// author/committer date (RFC3339). Identity and dates are passed via env so each commit
+// can have a distinct author without touching repo config.
+func commitAs(t *testing.T, dir, name, email, date, file, content, msg string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o600); err != nil {
+		t.Fatalf("write %s: %v", file, err)
+	}
+	run := func(args ...string) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME="+name, "GIT_AUTHOR_EMAIL="+email,
+			"GIT_COMMITTER_NAME="+name, "GIT_COMMITTER_EMAIL="+email,
+			"GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date,
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	run("add", file)
+	run("commit", "-m", msg)
+}
 
 // createTestRepo creates a test git repository with commits
 func createTestRepo(t *testing.T) string {
@@ -303,6 +340,89 @@ func TestGitRepository_GetCommitPairs(t *testing.T) {
 			t.Errorf("len(pairs) = %d, want 0", len(pairs))
 		}
 	})
+}
+
+// TestGitRepository_GetCommitPairs_PerAuthor verifies that pairs are formed within a
+// single author (skipping other authors' intervening commits), that the time-delta spans
+// that gap, and that the diff stats are the commit's OWN change vs its parent — not the
+// intervening author's work.
+func TestGitRepository_GetCommitPairs_PerAuthor(t *testing.T) {
+	dir := initRepo(t)
+	// Alice (root) -> Bob (big, unrelated) -> Alice (small follow-up)
+	commitAs(t, dir, "Alice", "a@x.com", "2024-01-01T00:00:00Z", "fileA.txt", "a1\n", "A root")
+	commitAs(t, dir, "Bob", "b@x.com", "2024-01-01T00:01:00Z", "fileB.txt", strings.Repeat("x\n", 100), "B big")
+	commitAs(t, dir, "Alice", "a@x.com", "2024-01-01T00:10:00Z", "fileA.txt", "a1\na2\n", "A second")
+
+	gitRepo, err := OpenRepository(dir, nil)
+	if err != nil {
+		t.Fatalf("OpenRepository() error = %v", err)
+	}
+	defer gitRepo.Close()
+	repo := gitRepo.(*gitRepository)
+
+	commits, err := repo.GetCommits(nil)
+	if err != nil {
+		t.Fatalf("GetCommits() error = %v", err)
+	}
+	if len(commits) != 3 {
+		t.Fatalf("len(commits) = %d, want 3", len(commits))
+	}
+
+	pairs, err := repo.GetCommitPairs(commits)
+	if err != nil {
+		t.Fatalf("GetCommitPairs() error = %v", err)
+	}
+
+	// Alice has two commits (one pair); Bob has one (no pair).
+	if len(pairs) != 1 {
+		t.Fatalf("len(pairs) = %d, want 1", len(pairs))
+	}
+	p := pairs[0]
+	if p.Current.Email != "a@x.com" || p.Previous.Email != "a@x.com" {
+		t.Errorf("pair should be within-author, got previous=%s current=%s", p.Previous.Email, p.Current.Email)
+	}
+	// Delta spans across Bob's commit: 10 minutes, not the 9 minutes since Bob's commit.
+	if p.TimeDelta != 10*time.Minute {
+		t.Errorf("TimeDelta = %v, want 10m (gap to Alice's previous commit)", p.TimeDelta)
+	}
+	// Stats are Alice's own +1 line, NOT Bob's 100 lines.
+	if p.Stats.Additions != 1 {
+		t.Errorf("Additions = %d, want 1 (commit's own diff vs parent, no cross-author contamination)", p.Stats.Additions)
+	}
+}
+
+// TestGitRepository_GetCommits_Since verifies the time-window filter at retrieval time.
+func TestGitRepository_GetCommits_Since(t *testing.T) {
+	dir := initRepo(t)
+	commitAs(t, dir, "Alice", "a@x.com", "2024-01-01T00:00:00Z", "f.txt", "1\n", "jan")
+	commitAs(t, dir, "Alice", "a@x.com", "2024-06-01T00:00:00Z", "f.txt", "1\n2\n", "jun")
+	commitAs(t, dir, "Alice", "a@x.com", "2024-12-01T00:00:00Z", "f.txt", "1\n2\n3\n", "dec")
+
+	repo, err := OpenRepository(dir, nil)
+	if err != nil {
+		t.Fatalf("OpenRepository() error = %v", err)
+	}
+	defer repo.Close()
+
+	all, err := repo.GetCommits(nil)
+	if err != nil {
+		t.Fatalf("GetCommits() error = %v", err)
+	}
+	if len(all) != 3 {
+		t.Fatalf("len(all) = %d, want 3", len(all))
+	}
+
+	cutoff := time.Date(2024, 7, 1, 0, 0, 0, 0, time.UTC)
+	windowed, err := repo.GetCommits(&CommitOptions{Since: cutoff})
+	if err != nil {
+		t.Fatalf("GetCommits(Since) error = %v", err)
+	}
+	if len(windowed) != 1 {
+		t.Fatalf("len(windowed) = %d, want 1 (only the December commit)", len(windowed))
+	}
+	if windowed[0].Timestamp.Before(cutoff) {
+		t.Errorf("returned commit %s is before cutoff %s", windowed[0].Timestamp, cutoff)
+	}
 }
 
 func TestGitRepository_ShouldExcludeFile(t *testing.T) {

@@ -14,7 +14,7 @@ func TestTextReporter_Generate(t *testing.T) {
 
 	t.Run("generates report with no suspicious commits", func(t *testing.T) {
 		data := &ReportData{
-			Suspicious: []*detector.SuspiciousCommit{},
+			Indicated: []*detector.IndicatedCommit{},
 			Stats: &metrics.RepositoryStats{
 				TotalCommits:     10,
 				TotalCommitPairs: 9,
@@ -60,8 +60,9 @@ func TestTextReporter_Generate(t *testing.T) {
 			"Average Velocity:   25.50 LOC/min",
 			"Median Velocity:    20.00 LOC/min",
 			"CONFIGURED THRESHOLDS",
-			"SUSPICIOUS COMMITS",
-			"No suspicious commits detected",
+			"AUTHOR SUMMARY",
+			"COMMITS WITH AI-ASSISTANCE INDICATORS",
+			"No commits matched the configured indicators",
 		}
 
 		for _, expected := range expectedStrings {
@@ -81,7 +82,7 @@ func TestTextReporter_Generate(t *testing.T) {
 		}
 
 		data := &ReportData{
-			Suspicious: []*detector.SuspiciousCommit{
+			Indicated: []*detector.IndicatedCommit{
 				{
 					Pair: &git.CommitPair{
 						Previous:  &git.Commit{Hash: "previous123"},
@@ -102,7 +103,7 @@ func TestTextReporter_Generate(t *testing.T) {
 					DeletionVelocity: &metrics.VelocityMetrics{
 						LOCPerMinute: 10.0,
 					},
-					Reasons: []string{
+					Indicators: []string{
 						"Suspicious commit size: 500 additions (threshold: 100 lines)",
 						"Addition velocity too high: 100.0 additions/min (threshold: 50.0 additions/min)",
 					},
@@ -132,10 +133,9 @@ func TestTextReporter_Generate(t *testing.T) {
 		}
 
 		expectedStrings := []string{
-			"Found 1 suspicious commit(s)",
+			"Found 1 indicated commit(s)",
 			"[1] Commit: abc1234",
-			"John Doe",
-			"john@example.com",
+			"=== John Doe <john@example.com> — 1 indicated commit(s) ===",
 			"Additions:       500 lines",
 			"Deletions:       50 lines",
 			"Files Changed:   10",
@@ -152,9 +152,25 @@ func TestTextReporter_Generate(t *testing.T) {
 		}
 	})
 
+	t.Run("includes analysis window note when set", func(t *testing.T) {
+		data := &ReportData{
+			Indicated:  []*detector.IndicatedCommit{},
+			Stats:      &metrics.RepositoryStats{TotalCommits: 1},
+			Thresholds: &detector.Thresholds{SuspiciousAdditions: 100},
+			Window:     &WindowInfo{Spec: "6m", Since: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)},
+		}
+		output, err := (&TextReporter{}).Generate(data)
+		if err != nil {
+			t.Fatalf("Generate() error = %v", err)
+		}
+		if !contains(output, "Analysis Window:       last 6m") {
+			t.Errorf("output missing analysis window note:\n%s", output)
+		}
+	})
+
 	t.Run("generates report without velocity percentiles", func(t *testing.T) {
 		data := &ReportData{
-			Suspicious: []*detector.SuspiciousCommit{},
+			Indicated: []*detector.IndicatedCommit{},
 			Stats: &metrics.RepositoryStats{
 				TotalCommits:       5,
 				TotalCommitPairs:   4,

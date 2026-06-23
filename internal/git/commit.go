@@ -25,9 +25,11 @@ type DiffStats struct {
 	TotalAdditions    int64
 	TotalDeletions    int64
 	FilesChangedTotal int
+	CommentAdditions  int64 // added lines (filtered) that look like comments
 }
 
 type CommitOptions struct {
 	Branch   string
 	MaxDepth int
+	Since    time.Time // zero = no filter; commits authored before this are skipped
 }

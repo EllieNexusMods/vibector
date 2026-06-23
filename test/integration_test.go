@@ -164,14 +164,14 @@ func TestFullWorkflow(t *testing.T) {
 			t.Fatalf("Failed to create detector: %v", err)
 		}
 
-		suspicious := d.DetectSuspicious(result.CommitPairs, stats)
+		suspicious := d.DetectIndicators(result.CommitPairs, stats)
 		if len(suspicious) == 0 {
 			t.Error("Expected to detect at least one suspicious commit")
 		}
 
 		// Step 5: Generate reports
 		reportData := &reporter.ReportData{
-			Suspicious: suspicious,
+			Indicated:  suspicious,
 			Stats:      stats,
 			Thresholds: thresholds,
 		}
@@ -346,7 +346,7 @@ func TestEndToEndScenarios(t *testing.T) {
 			MaxAdditionsPerMin:  100.0,
 		}
 		d, _ := detector.New(thresholds)
-		suspicious := d.DetectSuspicious(result.CommitPairs, stats)
+		suspicious := d.DetectIndicators(result.CommitPairs, stats)
 
 		if len(suspicious) == 0 {
 			t.Error("Should detect suspicious commits in AI-like burst")
@@ -411,12 +411,12 @@ func TestEndToEndScenarios(t *testing.T) {
 			MinTimeDeltaSeconds: 10,    // Less than our 2 minutes
 		}
 		d, _ := detector.New(thresholds)
-		suspicious := d.DetectSuspicious(result.CommitPairs, stats)
+		suspicious := d.DetectIndicators(result.CommitPairs, stats)
 
 		if len(suspicious) > 0 {
 			t.Errorf("Should not detect suspicious commits for normal activity, but found %d", len(suspicious))
 			for _, s := range suspicious {
-				t.Logf("  Suspicious: %v", s.Reasons)
+				t.Logf("  Indicated: %v", s.Indicators)
 			}
 		}
 	})

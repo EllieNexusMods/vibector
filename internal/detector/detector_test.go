@@ -57,22 +57,22 @@ func TestNew(t *testing.T) {
 	}
 }
 
-func TestDetector_DetectSuspicious(t *testing.T) {
+func TestDetector_DetectIndicators(t *testing.T) {
 	now := time.Now()
 
 	t.Run("nil pairs returns empty", func(t *testing.T) {
 		d, _ := New(&Thresholds{SuspiciousAdditions: 100})
-		result := d.DetectSuspicious(nil, nil)
+		result := d.DetectIndicators(nil, nil)
 		if len(result) != 0 {
-			t.Errorf("DetectSuspicious(nil) returned %d results, want 0", len(result))
+			t.Errorf("DetectIndicators(nil) returned %d results, want 0", len(result))
 		}
 	})
 
 	t.Run("empty pairs returns empty", func(t *testing.T) {
 		d, _ := New(&Thresholds{SuspiciousAdditions: 100})
-		result := d.DetectSuspicious([]*git.CommitPair{}, nil)
+		result := d.DetectIndicators([]*git.CommitPair{}, nil)
 		if len(result) != 0 {
-			t.Errorf("DetectSuspicious([]) returned %d results, want 0", len(result))
+			t.Errorf("DetectIndicators([]) returned %d results, want 0", len(result))
 		}
 	})
 
@@ -95,12 +95,12 @@ func TestDetector_DetectSuspicious(t *testing.T) {
 			},
 		}
 
-		result := d.DetectSuspicious(pairs, nil)
+		result := d.DetectIndicators(pairs, nil)
 		if len(result) != 1 {
-			t.Fatalf("DetectSuspicious() returned %d results, want 1", len(result))
+			t.Fatalf("DetectIndicators() returned %d results, want 1", len(result))
 		}
-		if len(result[0].Reasons) != 1 {
-			t.Errorf("Expected 1 reason, got %d", len(result[0].Reasons))
+		if len(result[0].Indicators) != 1 {
+			t.Errorf("Expected 1 reason, got %d", len(result[0].Indicators))
 		}
 	})
 
@@ -121,9 +121,9 @@ func TestDetector_DetectSuspicious(t *testing.T) {
 			},
 		}
 
-		result := d.DetectSuspicious(pairs, nil)
+		result := d.DetectIndicators(pairs, nil)
 		if len(result) != 1 {
-			t.Fatalf("DetectSuspicious() returned %d results, want 1", len(result))
+			t.Fatalf("DetectIndicators() returned %d results, want 1", len(result))
 		}
 	})
 
@@ -144,9 +144,9 @@ func TestDetector_DetectSuspicious(t *testing.T) {
 			},
 		}
 
-		result := d.DetectSuspicious(pairs, nil)
+		result := d.DetectIndicators(pairs, nil)
 		if len(result) != 1 {
-			t.Fatalf("DetectSuspicious() returned %d results, want 1", len(result))
+			t.Fatalf("DetectIndicators() returned %d results, want 1", len(result))
 		}
 		if result[0].AdditionVelocity == nil {
 			t.Errorf("AdditionVelocity should not be nil")
@@ -173,9 +173,9 @@ func TestDetector_DetectSuspicious(t *testing.T) {
 			},
 		}
 
-		result := d.DetectSuspicious(pairs, nil)
+		result := d.DetectIndicators(pairs, nil)
 		if len(result) != 1 {
-			t.Fatalf("DetectSuspicious() returned %d results, want 1", len(result))
+			t.Fatalf("DetectIndicators() returned %d results, want 1", len(result))
 		}
 		if result[0].DeletionVelocity == nil {
 			t.Errorf("DeletionVelocity should not be nil")
@@ -202,9 +202,9 @@ func TestDetector_DetectSuspicious(t *testing.T) {
 			},
 		}
 
-		result := d.DetectSuspicious(pairs, nil)
+		result := d.DetectIndicators(pairs, nil)
 		if len(result) != 1 {
-			t.Fatalf("DetectSuspicious() returned %d results, want 1", len(result))
+			t.Fatalf("DetectIndicators() returned %d results, want 1", len(result))
 		}
 	})
 
@@ -229,12 +229,12 @@ func TestDetector_DetectSuspicious(t *testing.T) {
 			},
 		}
 
-		result := d.DetectSuspicious(pairs, nil)
+		result := d.DetectIndicators(pairs, nil)
 		if len(result) != 1 {
-			t.Fatalf("DetectSuspicious() returned %d results, want 1", len(result))
+			t.Fatalf("DetectIndicators() returned %d results, want 1", len(result))
 		}
-		if len(result[0].Reasons) != 3 {
-			t.Errorf("Expected 3 reasons, got %d: %v", len(result[0].Reasons), result[0].Reasons)
+		if len(result[0].Indicators) != 3 {
+			t.Errorf("Expected 3 reasons, got %d: %v", len(result[0].Indicators), result[0].Indicators)
 		}
 	})
 
@@ -255,9 +255,9 @@ func TestDetector_DetectSuspicious(t *testing.T) {
 			},
 		}
 
-		result := d.DetectSuspicious(pairs, nil)
+		result := d.DetectIndicators(pairs, nil)
 		if len(result) != 0 {
-			t.Errorf("DetectSuspicious() returned %d results, want 0 (no changes)", len(result))
+			t.Errorf("DetectIndicators() returned %d results, want 0 (no changes)", len(result))
 		}
 	})
 
@@ -284,9 +284,9 @@ func TestDetector_DetectSuspicious(t *testing.T) {
 			},
 		}
 
-		result := d.DetectSuspicious(pairs, nil)
+		result := d.DetectIndicators(pairs, nil)
 		if len(result) != 0 {
-			t.Errorf("DetectSuspicious() returned %d results, want 0", len(result))
+			t.Errorf("DetectIndicators() returned %d results, want 0", len(result))
 		}
 	})
 }

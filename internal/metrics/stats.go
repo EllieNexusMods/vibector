@@ -83,6 +83,10 @@ func CalculateStats(commits []*git.Commit, pairs []*git.CommitPair) *RepositoryS
 		}
 	}
 
+	// A single person may commit under several display names (e.g. "Dean Lovett" /
+	// "Dean"); collapse each email to its most frequent name.
+	assignCanonicalNames(stats.Authors, commits)
+
 	stats.UniqueAuthors = len(authorSet)
 	stats.TimeSpan = stats.LastCommit.Sub(stats.FirstCommit)
 
@@ -169,6 +173,31 @@ func CalculateStats(commits []*git.Commit, pairs []*git.CommitPair) *RepositoryS
 	}
 
 	return stats
+}
+
+// assignCanonicalNames sets each author's display name to the most frequent name seen
+// for that email across all commits. Tie-break is lexicographically smallest, for
+// deterministic output.
+func assignCanonicalNames(authors map[string]*AuthorStats, commits []*git.Commit) {
+	nameCounts := make(map[string]map[string]int)
+	for _, commit := range commits {
+		if nameCounts[commit.Email] == nil {
+			nameCounts[commit.Email] = make(map[string]int)
+		}
+		nameCounts[commit.Email][commit.Author]++
+	}
+
+	for email, counts := range nameCounts {
+		best, bestN := "", -1
+		for name, n := range counts {
+			if n > bestN || (n == bestN && name < best) {
+				best, bestN = name, n
+			}
+		}
+		if a, ok := authors[email]; ok {
+			a.Name = best
+		}
+	}
 }
 
 func calculateMedian(values []float64) float64 {

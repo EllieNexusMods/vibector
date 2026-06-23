@@ -8,11 +8,14 @@ import (
 	"github.com/anisimov-anthony/vibector/internal/metrics"
 )
 
-type SuspiciousCommit struct {
+// IndicatedCommit is a commit that matched one or more AI-assistance indicators.
+// The indicators are neutral signals (size, velocity, cadence, comment density), not a
+// judgement — AI-assisted development is expected and fine.
+type IndicatedCommit struct {
 	Pair             *git.CommitPair
 	AdditionVelocity *metrics.VelocityMetrics
 	DeletionVelocity *metrics.VelocityMetrics
-	Reasons          []string
+	Indicators       []string
 }
 
 type Detector struct {
@@ -29,19 +32,21 @@ func New(thresholds *Thresholds) (*Detector, error) {
 	}, nil
 }
 
-func (d *Detector) DetectSuspicious(pairs []*git.CommitPair, repoStats *metrics.RepositoryStats) []*SuspiciousCommit {
+// DetectIndicators evaluates each commit pair against the configured indicators and
+// returns those that matched at least one. Indicators are neutral, descriptive signals.
+func (d *Detector) DetectIndicators(pairs []*git.CommitPair, repoStats *metrics.RepositoryStats) []*IndicatedCommit {
 	if pairs == nil {
-		return []*SuspiciousCommit{}
+		return []*IndicatedCommit{}
 	}
 
-	suspicious := make([]*SuspiciousCommit, 0)
+	indicated := make([]*IndicatedCommit, 0)
 
 	for _, pair := range pairs {
 		if pair.Stats.Additions == 0 && pair.Stats.Deletions == 0 {
 			continue
 		}
 
-		reasons := make([]string, 0)
+		indicators := make([]string, 0)
 
 		var additionVelocity, deletionVelocity *metrics.VelocityMetrics
 		if d.thresholds.MaxAdditionsPerMin > 0 || d.thresholds.MaxDeletionsPerMin > 0 {
@@ -58,8 +63,8 @@ func (d *Detector) DetectSuspicious(pairs []*git.CommitPair, repoStats *metrics.
 
 		if d.thresholds.MinTimeDeltaSeconds > 0 {
 			if pair.TimeDelta.Seconds() < float64(d.thresholds.MinTimeDeltaSeconds) {
-				reasons = append(reasons, fmt.Sprintf(
-					"Time between commits too short: %.1f seconds (threshold: %d seconds)",
+				indicators = append(indicators, fmt.Sprintf(
+					"Short time between commits: %.1f seconds (threshold: %d seconds)",
 					pair.TimeDelta.Seconds(),
 					d.thresholds.MinTimeDeltaSeconds,
 				))
@@ -68,8 +73,8 @@ func (d *Detector) DetectSuspicious(pairs []*git.CommitPair, repoStats *metrics.
 
 		if d.thresholds.SuspiciousAdditions > 0 {
 			if pair.Stats.Additions > d.thresholds.SuspiciousAdditions {
-				reasons = append(reasons, fmt.Sprintf(
-					"Suspicious commit size: %d additions (threshold: %d lines)",
+				indicators = append(indicators, fmt.Sprintf(
+					"Large commit size: %d additions (threshold: %d lines)",
 					pair.Stats.Additions,
 					d.thresholds.SuspiciousAdditions,
 				))
@@ -78,8 +83,8 @@ func (d *Detector) DetectSuspicious(pairs []*git.CommitPair, repoStats *metrics.
 
 		if d.thresholds.SuspiciousDeletions > 0 {
 			if pair.Stats.Deletions > d.thresholds.SuspiciousDeletions {
-				reasons = append(reasons, fmt.Sprintf(
-					"Suspicious commit size: %d deletions (threshold: %d lines)",
+				indicators = append(indicators, fmt.Sprintf(
+					"Large commit size: %d deletions (threshold: %d lines)",
 					pair.Stats.Deletions,
 					d.thresholds.SuspiciousDeletions,
 				))
@@ -88,8 +93,8 @@ func (d *Detector) DetectSuspicious(pairs []*git.CommitPair, repoStats *metrics.
 
 		if d.thresholds.MaxAdditionsPerMin > 0 && additionVelocity != nil {
 			if additionVelocity.LOCPerMinute > d.thresholds.MaxAdditionsPerMin {
-				reasons = append(reasons, fmt.Sprintf(
-					"Addition velocity too high: %.1f additions/min (threshold: %.1f additions/min)",
+				indicators = append(indicators, fmt.Sprintf(
+					"High addition velocity: %.1f additions/min (threshold: %.1f additions/min)",
 					additionVelocity.LOCPerMinute,
 					d.thresholds.MaxAdditionsPerMin,
 				))
@@ -98,25 +103,50 @@ func (d *Detector) DetectSuspicious(pairs []*git.CommitPair, repoStats *metrics.
 
 		if d.thresholds.MaxDeletionsPerMin > 0 && deletionVelocity != nil {
 			if deletionVelocity.LOCPerMinute > d.thresholds.MaxDeletionsPerMin {
-				reasons = append(reasons, fmt.Sprintf(
-					"Deletion velocity too high: %.1f deletions/min (threshold: %.1f deletions/min)",
+				indicators = append(indicators, fmt.Sprintf(
+					"High deletion velocity: %.1f deletions/min (threshold: %.1f deletions/min)",
 					deletionVelocity.LOCPerMinute,
 					d.thresholds.MaxDeletionsPerMin,
 				))
 			}
 		}
 
-		if len(reasons) > 0 {
-			suspicious = append(suspicious, &SuspiciousCommit{
+		if ind := commentDensityIndicator(d.thresholds.CommentRatioThreshold, pair.Stats); ind != "" {
+			indicators = append(indicators, ind)
+		}
+
+		if len(indicators) > 0 {
+			indicated = append(indicated, &IndicatedCommit{
 				Pair:             pair,
 				AdditionVelocity: additionVelocity,
 				DeletionVelocity: deletionVelocity,
-				Reasons:          reasons,
+				Indicators:       indicators,
 			})
 		}
 	}
 
-	return suspicious
+	return indicated
+}
+
+// minCommentDensityLines is the floor of added lines below which comment density is not
+// evaluated, so a tiny comment-only tweak does not register as an indicator.
+const minCommentDensityLines = 10
+
+// commentDensityIndicator returns an indicator string when the share of added lines that
+// are comments exceeds threshold (a fraction in 0..1), else "". AI-assisted code often
+// carries an unusually high proportion of explanatory comments and docstrings.
+func commentDensityIndicator(threshold float64, stats *git.DiffStats) string {
+	if threshold <= 0 || stats.Additions < minCommentDensityLines {
+		return ""
+	}
+	ratio := float64(stats.CommentAdditions) / float64(stats.Additions)
+	if ratio <= threshold {
+		return ""
+	}
+	return fmt.Sprintf(
+		"High comment density: %.0f%% of added lines are comments (threshold: %.0f%%)",
+		ratio*100, threshold*100,
+	)
 }
 
 func FormatTimeDelta(d time.Duration) string {

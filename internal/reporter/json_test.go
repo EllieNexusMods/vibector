@@ -15,7 +15,7 @@ func TestJSONReporter_Generate(t *testing.T) {
 
 	t.Run("generates valid JSON with no suspicious commits", func(t *testing.T) {
 		data := &ReportData{
-			Suspicious: []*detector.SuspiciousCommit{},
+			Indicated: []*detector.IndicatedCommit{},
 			Stats: &metrics.RepositoryStats{
 				TotalCommits:         10,
 				TotalCommitPairs:     9,
@@ -122,11 +122,11 @@ func TestJSONReporter_Generate(t *testing.T) {
 			t.Errorf("MinTimeDeltaSeconds = %d, want 60", result.Thresholds.MinTimeDeltaSeconds)
 		}
 
-		if result.SuspiciousCount != 0 {
-			t.Errorf("SuspiciousCount = %d, want 0", result.SuspiciousCount)
+		if result.IndicatedCount != 0 {
+			t.Errorf("SuspiciousCount = %d, want 0", result.IndicatedCount)
 		}
-		if len(result.SuspiciousCommits) != 0 {
-			t.Errorf("len(SuspiciousCommits) = %d, want 0", len(result.SuspiciousCommits))
+		if len(result.Authors) != 0 {
+			t.Errorf("len(Authors) = %d, want 0", len(result.Authors))
 		}
 	})
 
@@ -140,7 +140,7 @@ func TestJSONReporter_Generate(t *testing.T) {
 		}
 
 		data := &ReportData{
-			Suspicious: []*detector.SuspiciousCommit{
+			Indicated: []*detector.IndicatedCommit{
 				{
 					Pair: &git.CommitPair{
 						Previous:  &git.Commit{Hash: "previous123"},
@@ -161,7 +161,7 @@ func TestJSONReporter_Generate(t *testing.T) {
 					DeletionVelocity: &metrics.VelocityMetrics{
 						LOCPerMinute: 10.0,
 					},
-					Reasons: []string{
+					Indicators: []string{
 						"Suspicious commit size",
 						"Addition velocity too high",
 					},
@@ -190,14 +190,23 @@ func TestJSONReporter_Generate(t *testing.T) {
 			t.Fatalf("Generated JSON is invalid: %v", err)
 		}
 
-		if result.SuspiciousCount != 1 {
-			t.Errorf("SuspiciousCount = %d, want 1", result.SuspiciousCount)
+		if result.IndicatedCount != 1 {
+			t.Errorf("SuspiciousCount = %d, want 1", result.IndicatedCount)
 		}
-		if len(result.SuspiciousCommits) != 1 {
-			t.Fatalf("len(SuspiciousCommits) = %d, want 1", len(result.SuspiciousCommits))
+		if len(result.Authors) != 1 {
+			t.Fatalf("len(Authors) = %d, want 1", len(result.Authors))
+		}
+		if result.Authors[0].Email != "john@example.com" {
+			t.Errorf("Authors[0].Email = %s, want john@example.com", result.Authors[0].Email)
+		}
+		if result.Authors[0].IndicatedCount != 1 {
+			t.Errorf("Authors[0].IndicatedCount = %d, want 1", result.Authors[0].IndicatedCount)
+		}
+		if len(result.Authors[0].IndicatedCommits) != 1 {
+			t.Fatalf("len(Authors[0].IndicatedCommits) = %d, want 1", len(result.Authors[0].IndicatedCommits))
 		}
 
-		sc := result.SuspiciousCommits[0]
+		sc := result.Authors[0].IndicatedCommits[0]
 		if sc.Hash != "abc123456789" {
 			t.Errorf("Hash = %s, want abc123456789", sc.Hash)
 		}
@@ -237,14 +246,14 @@ func TestJSONReporter_Generate(t *testing.T) {
 		if sc.DeletionVelocityMin != 10.0 {
 			t.Errorf("DeletionVelocityMin = %f, want 10.0", sc.DeletionVelocityMin)
 		}
-		if len(sc.Reasons) != 2 {
-			t.Errorf("len(Reasons) = %d, want 2", len(sc.Reasons))
+		if len(sc.Indicators) != 2 {
+			t.Errorf("len(Reasons) = %d, want 2", len(sc.Indicators))
 		}
 	})
 
 	t.Run("generates JSON without velocity percentiles", func(t *testing.T) {
 		data := &ReportData{
-			Suspicious: []*detector.SuspiciousCommit{},
+			Indicated: []*detector.IndicatedCommit{},
 			Stats: &metrics.RepositoryStats{
 				TotalCommits:       5,
 				TotalCommitPairs:   4,
@@ -281,7 +290,7 @@ func TestJSONReporter_Generate(t *testing.T) {
 		}
 
 		data := &ReportData{
-			Suspicious: []*detector.SuspiciousCommit{
+			Indicated: []*detector.IndicatedCommit{
 				{
 					Pair: &git.CommitPair{
 						Previous:  &git.Commit{Hash: "prev123"},
@@ -294,7 +303,7 @@ func TestJSONReporter_Generate(t *testing.T) {
 					},
 					AdditionVelocity: nil,
 					DeletionVelocity: nil,
-					Reasons:          []string{"Some reason"},
+					Indicators:       []string{"Some reason"},
 				},
 			},
 			Stats: &metrics.RepositoryStats{
@@ -318,11 +327,11 @@ func TestJSONReporter_Generate(t *testing.T) {
 			t.Fatalf("Generated JSON is invalid: %v", err)
 		}
 
-		if len(result.SuspiciousCommits) != 1 {
-			t.Fatalf("len(SuspiciousCommits) = %d, want 1", len(result.SuspiciousCommits))
+		if len(result.Authors) != 1 {
+			t.Fatalf("len(Authors) = %d, want 1", len(result.Authors))
 		}
 
-		sc := result.SuspiciousCommits[0]
+		sc := result.Authors[0].IndicatedCommits[0]
 		if sc.AdditionVelocityMin != 0 {
 			t.Errorf("AdditionVelocityMin = %f, want 0 when nil", sc.AdditionVelocityMin)
 		}
@@ -339,7 +348,7 @@ func TestJSONReporter_Generate(t *testing.T) {
 		}
 
 		data := &ReportData{
-			Suspicious: []*detector.SuspiciousCommit{
+			Indicated: []*detector.IndicatedCommit{
 				{
 					Pair: &git.CommitPair{
 						Previous:  &git.Commit{Hash: "prev123"},
@@ -349,7 +358,7 @@ func TestJSONReporter_Generate(t *testing.T) {
 							Additions: 100,
 						},
 					},
-					Reasons: []string{"Test"},
+					Indicators: []string{"Test"},
 				},
 			},
 			Stats:      &metrics.RepositoryStats{},
@@ -369,8 +378,71 @@ func TestJSONReporter_Generate(t *testing.T) {
 		}
 
 		expectedTimestamp := testTime.Format(time.RFC3339)
-		if result.SuspiciousCommits[0].Timestamp != expectedTimestamp {
-			t.Errorf("Timestamp = %s, want %s", result.SuspiciousCommits[0].Timestamp, expectedTimestamp)
+		got := result.Authors[0].IndicatedCommits[0].Timestamp
+		if got != expectedTimestamp {
+			t.Errorf("Timestamp = %s, want %s", got, expectedTimestamp)
+		}
+	})
+
+	t.Run("groups by author, ranks, and includes window", func(t *testing.T) {
+		mk := func(hash, name, email string, adds int64, reasons ...string) *detector.IndicatedCommit {
+			return &detector.IndicatedCommit{
+				Pair: &git.CommitPair{
+					Previous:  &git.Commit{Hash: "p" + hash},
+					Current:   &git.Commit{Hash: hash, Author: name, Email: email, Timestamp: now},
+					TimeDelta: time.Minute,
+					Stats:     &git.DiffStats{Additions: adds},
+				},
+				Indicators: reasons,
+			}
+		}
+
+		data := &ReportData{
+			Indicated: []*detector.IndicatedCommit{
+				mk("a1", "Alice", "alice@x.com", 100, "Suspicious commit size: x"),
+				mk("b1", "Bob", "bob@x.com", 50, "Suspicious commit size: x"),
+				mk("b2", "Bob", "bob@x.com", 50, "Addition velocity too high: x"),
+			},
+			Stats: &metrics.RepositoryStats{
+				TotalCommits:  10,
+				UniqueAuthors: 2,
+				Authors: map[string]*metrics.AuthorStats{
+					"alice@x.com": {Name: "Alice", Email: "alice@x.com", CommitCount: 4},
+					"bob@x.com":   {Name: "Bob", Email: "bob@x.com", CommitCount: 6},
+				},
+			},
+			Thresholds: &detector.Thresholds{SuspiciousAdditions: 10},
+			Window:     &WindowInfo{Spec: "6m", Since: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)},
+		}
+
+		output, err := (&JSONReporter{}).Generate(data)
+		if err != nil {
+			t.Fatalf("Generate() error = %v", err)
+		}
+		var result JSONReport
+		if err := json.Unmarshal([]byte(output), &result); err != nil {
+			t.Fatalf("invalid JSON: %v", err)
+		}
+
+		if result.IndicatedCount != 3 {
+			t.Errorf("SuspiciousCount = %d, want 3", result.IndicatedCount)
+		}
+		if result.AnalyzedAuthors != 2 || len(result.Authors) != 2 {
+			t.Fatalf("AnalyzedAuthors = %d / len(Authors) = %d, want 2", result.AnalyzedAuthors, len(result.Authors))
+		}
+		// Bob has 2 suspicious commits, so ranks first.
+		if result.Authors[0].Email != "bob@x.com" {
+			t.Errorf("Authors[0].Email = %s, want bob@x.com (ranked by suspicious count)", result.Authors[0].Email)
+		}
+		if result.Authors[0].CommitCount != 6 {
+			t.Errorf("Bob CommitCount = %d, want 6 (merged from stats)", result.Authors[0].CommitCount)
+		}
+		if result.Authors[0].IndicatorBreakdown["Suspicious commit size"] != 1 ||
+			result.Authors[0].IndicatorBreakdown["Addition velocity too high"] != 1 {
+			t.Errorf("Bob reason_breakdown = %v, want one of each", result.Authors[0].IndicatorBreakdown)
+		}
+		if result.Statistics.Window == nil || result.Statistics.Window.Spec != "6m" {
+			t.Errorf("window not serialized correctly: %+v", result.Statistics.Window)
 		}
 	})
 }
